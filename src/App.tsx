@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
-import { ThemeProvider, useTheme } from './contexts/ThemeContext';
+import { ThemeProvider } from './contexts/ThemeContext';
 import { NotificationProvider } from './contexts/NotificationContext';
 import { ToastProvider } from './contexts/ToastContext';
 import { Navbar } from './components/Navbar';
@@ -11,7 +11,7 @@ import { DeveloperProfile } from './components/DeveloperProfile';
 import { Chat } from './components/Chat';
 import { ProjectWorkspace } from './components/ProjectWorkspace';
 import { Project, Profile as ProfileType } from './types';
-import { Loader2, ShieldAlert, ExternalLink, Code, LayoutDashboard, Rocket, Shield, Users, Mic, Sun, Moon } from 'lucide-react';
+import { Loader2, ShieldAlert, ExternalLink, Code, LayoutDashboard, Rocket, Shield, Users, Mic } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { isSupabaseConfigured } from './lib/supabase';
 import { isCloudinaryConfigured } from './lib/cloudinary';
@@ -75,7 +75,6 @@ const ConfigGuard: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 
 const MainApp: React.FC = () => {
   const { user, profile, loading, signIn } = useAuth();
-  const { theme, toggleTheme } = useTheme();
   // Always open Projects first after login. Do not restore the last tab.
   const [activeTab, setActiveTab] = useState('projects');
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
@@ -97,22 +96,12 @@ const MainApp: React.FC = () => {
             <div className="w-8 h-8 bg-brand-600 rounded flex items-center justify-center font-bold text-white italic">D</div>
             <span>DevCollab</span>
           </div>
-          <div className="flex items-center gap-3">
-            <button
-              onClick={toggleTheme}
-              className="icon-pill"
-              title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-              aria-label="Toggle theme"
-            >
-              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
-            <button 
-              onClick={signIn}
-              className="px-6 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded text-sm font-semibold transition-all shadow-lg shadow-brand-600/20"
-            >
-              Get Started
-            </button>
-          </div>
+          <button 
+            onClick={signIn}
+            className="px-6 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded text-sm font-semibold transition-all shadow-lg shadow-brand-600/20"
+          >
+            Get Started
+          </button>
         </header>
 
         <main className="max-w-7xl mx-auto px-8 pt-20 pb-32">
