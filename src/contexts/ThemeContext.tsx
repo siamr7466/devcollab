@@ -11,14 +11,17 @@ const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [theme, setTheme] = useState<Theme>(() => {
-    const savedTheme = localStorage.getItem('devcollab_theme') as Theme;
-    if (savedTheme) {
-      return savedTheme;
+    const savedTheme = localStorage.getItem('devcollab_theme');
+    let initial: Theme = 'dark';
+    if (savedTheme === 'light' || savedTheme === 'dark') {
+      initial = savedTheme;
+    } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
+      initial = 'light';
     }
-    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
-      return 'light';
-    }
-    return 'dark'; // Default to dark if no preference
+    const root = window.document.documentElement;
+    root.classList.remove('light', 'dark');
+    root.classList.add(initial);
+    return initial;
   });
 
   useEffect(() => {

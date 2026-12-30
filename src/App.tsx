@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
-import { ThemeProvider } from './contexts/ThemeContext';
+import { ThemeProvider, useTheme } from './contexts/ThemeContext';
 import { NotificationProvider } from './contexts/NotificationContext';
 import { ToastProvider } from './contexts/ToastContext';
 import { Navbar } from './components/Navbar';
@@ -11,7 +11,7 @@ import { DeveloperProfile } from './components/DeveloperProfile';
 import { Chat } from './components/Chat';
 import { ProjectWorkspace } from './components/ProjectWorkspace';
 import { Project, Profile as ProfileType } from './types';
-import { Loader2, ShieldAlert, ExternalLink, Code, LayoutDashboard, Rocket, Shield, Users, Mic } from 'lucide-react';
+import { Loader2, ShieldAlert, ExternalLink, Code, LayoutDashboard, Rocket, Shield, Users, Mic, Sun, Moon } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { isSupabaseConfigured } from './lib/supabase';
 import { isCloudinaryConfigured } from './lib/cloudinary';
@@ -75,6 +75,7 @@ const ConfigGuard: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 
 const MainApp: React.FC = () => {
   const { user, profile, loading, signIn } = useAuth();
+  const { theme, toggleTheme } = useTheme();
   // Always open Projects first after login. Do not restore the last tab.
   const [activeTab, setActiveTab] = useState('projects');
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
@@ -96,12 +97,22 @@ const MainApp: React.FC = () => {
             <div className="w-8 h-8 bg-brand-600 rounded flex items-center justify-center font-bold text-white italic">D</div>
             <span>DevCollab</span>
           </div>
-          <button 
-            onClick={signIn}
-            className="px-6 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded text-sm font-semibold transition-all shadow-lg shadow-brand-600/20"
-          >
-            Get Started
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={toggleTheme}
+              className="icon-pill"
+              title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+              aria-label="Toggle theme"
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+            <button 
+              onClick={signIn}
+              className="px-6 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded text-sm font-semibold transition-all shadow-lg shadow-brand-600/20"
+            >
+              Get Started
+            </button>
+          </div>
         </header>
 
         <main className="max-w-7xl mx-auto px-8 pt-20 pb-32">
@@ -111,12 +122,12 @@ const MainApp: React.FC = () => {
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6 }}
             >
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-600/10 border border-brand-500/20 text-brand-500 text-xs font-bold uppercase tracking-widest mb-8">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-600/10 border border-brand-500/20 text-brand-600 dark:text-brand-400 text-xs font-bold uppercase tracking-widest mb-8">
                 <Rocket className="w-3 h-3" />
                 Invite-Only Platform
               </div>
               <h1 className="text-6xl md:text-8xl font-bold leading-[1] tracking-tighter mb-8">
-                Build in public, <br/><span className="text-brand-500">privately.</span>
+                Build in public, <br/><span className="text-brand-600 dark:text-brand-500">privately.</span>
               </h1>
               <p className="text-lg text-text-secondary mb-10 leading-relaxed max-w-lg">
                 The ultimate lightweight terminal for developer breakthroughs. Build your identity, sync with your team, and discover what the world is coding.
@@ -124,7 +135,7 @@ const MainApp: React.FC = () => {
               <div className="flex flex-wrap gap-4">
                 <button 
                   onClick={signIn}
-                  className="bg-text-primary text-background px-8 py-4 rounded font-bold text-lg hover:bg-white transition-all flex items-center gap-3 shadow-2xl shadow-white/5"
+                  className="bg-text-primary text-background px-8 py-4 rounded font-bold text-lg hover:opacity-90 transition-all flex items-center gap-3 shadow-xl shadow-brand-600/10"
                 >
                   Join the Circle
                   <Users className="w-5 h-5" />
@@ -139,13 +150,13 @@ const MainApp: React.FC = () => {
               className="relative"
             >
               <div className="absolute -inset-10 bg-brand-600/10 rounded-full blur-[100px]"></div>
-              <div className="relative bg-card rounded-2xl border border-border p-2 shadow-2xl overflow-hidden aspect-[4/3]">
+              <div className="relative bg-card rounded-2xl border border-border p-2 shadow-xl dark:shadow-2xl overflow-hidden aspect-[4/3]">
                 <img 
                   src="https://images.unsplash.com/photo-1550439062-609e1531270e?auto=format&fit=crop&q=80&w=1000" 
                   alt="Development"
                   className="w-full h-full object-cover rounded-xl"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-background/80 to-transparent"></div>
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/60 dark:from-background/80 to-transparent pointer-events-none"></div>
               </div>
             </motion.div>
           </div>
@@ -161,9 +172,9 @@ const MainApp: React.FC = () => {
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.4 + (i * 0.1) }}
-                className="p-8 rounded-xl bg-surface border border-border hover:border-brand-500/30 transition-colors group"
+                className="p-8 rounded-xl bg-card border border-border shadow-sm hover:border-brand-500/30 transition-colors group"
               >
-                <div className="w-12 h-12 bg-card rounded-lg border border-border flex items-center justify-center mb-6 group-hover:text-brand-500 transition-colors">
+                <div className="w-12 h-12 bg-surface rounded-lg border border-border flex items-center justify-center mb-6 text-text-primary group-hover:text-brand-500 transition-colors">
                   <feature.icon className="w-6 h-6" />
                 </div>
                 <h3 className="text-lg font-bold text-text-primary mb-3">{feature.title}</h3>

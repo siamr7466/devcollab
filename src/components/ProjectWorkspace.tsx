@@ -702,7 +702,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({ project, onB
             </div>
             <button 
               onClick={() => setIsChatOpen(false)}
-              className="p-2 hover:bg-white/5 rounded-full transition-colors text-text-muted hover:text-text-primary"
+              className="p-2 hover:bg-surface rounded-full transition-colors text-text-muted hover:text-text-primary"
             >
               <X size={18} />
             </button>

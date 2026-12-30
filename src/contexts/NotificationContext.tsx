@@ -389,7 +389,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
                 <div className="absolute top-0 left-0 w-1.5 h-full bg-emerald-500"></div>
                 <button
                   onClick={() => removeToast(toast.id)}
-                  className="absolute top-3 right-3 text-text-muted hover:text-white transition-colors"
+                  className="absolute top-3 right-3 text-text-muted hover:text-text-primary transition-colors"
                 >
                   <X size={16} />
                 </button>

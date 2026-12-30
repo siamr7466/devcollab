@@ -41,20 +41,20 @@ const VoiceMessage: React.FC<{ url: string; isOwn: boolean }> = ({ url, isOwn })
       <button 
         onClick={togglePlay}
         className={`p-2 rounded-full flex items-center justify-center transition-all ${
-          isOwn ? 'bg-white/20 hover:bg-white/30 text-white' : 'bg-blue-100 hover:bg-blue-200 text-blue-600'
+          isOwn ? 'bg-white/20 hover:bg-white/30 text-white' : 'bg-brand-500/15 hover:bg-brand-500/25 text-brand-500'
         }`}
       >
         {playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
       </button>
       <div className="flex-1 min-w-[120px]">
-        <div className={`h-1.5 w-full rounded-full overflow-hidden ${isOwn ? 'bg-white/20' : 'bg-slate-100'}`}>
+        <div className={`h-1.5 w-full rounded-full overflow-hidden ${isOwn ? 'bg-white/20' : 'bg-surface'}`}>
           <div 
-            className={`h-full transition-all duration-100 ${isOwn ? 'bg-white' : 'bg-blue-600'}`} 
+            className={`h-full transition-all duration-100 ${isOwn ? 'bg-white' : 'bg-brand-500'}`} 
             style={{ width: `${progress}%` }} 
           />
         </div>
       </div>
-      <Volume2 size={14} className={isOwn ? 'text-white/60' : 'text-slate-400'} />
+      <Volume2 size={14} className={isOwn ? 'text-white/60' : 'text-text-muted'} />
       <audio 
         ref={audioRef} 
         src={url} 
@@ -1314,7 +1314,7 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
                 <h3 className="font-bold text-sm text-text-primary">{channelId ? 'Project Members' : 'Active Members'}</h3>
                 <p className="text-xs text-text-muted">{`${activeUsers.length} online now`}</p>
               </div>
-              <button onClick={() => setShowSidebar(false)} className="p-2 hover:bg-white/5 rounded-full text-text-muted hover:text-text-primary transition-colors">
+              <button onClick={() => setShowSidebar(false)} className="p-2 hover:bg-card rounded-full text-text-muted hover:text-text-primary transition-colors">
                  <X size={16} />
               </button>
             </div>
@@ -1329,7 +1329,7 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
               })) : shuffledUsers.map(u => ({...u, isOnline: true}))).map(u => (
                 <button 
                   key={u.user_id} 
-                  className="w-full flex items-center gap-3 p-2.5 hover:bg-white/5 active:bg-white/10 rounded-xl transition-all group cursor-pointer text-left focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+                  className="w-full flex items-center gap-3 p-2.5 hover:bg-card active:bg-card/80 rounded-xl transition-all group cursor-pointer text-left focus:outline-none focus:ring-2 focus:ring-brand-500/20"
                 >
                   <div className="relative shrink-0">
                     {u.avatar_url ? (
