@@ -1,12 +1,12 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap');
 @import "tailwindcss";
 
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  
-  --color-brand-50: #0ea5e91a;
-  --color-brand-100: #0ea5e933;
+
+  --color-brand-50: #3b82f614;
+  --color-brand-100: #3b82f626;
   --color-brand-500: #3b82f6;
   --color-brand-600: #2563eb;
   --color-brand-700: #1d4ed8;
@@ -18,44 +18,95 @@
   --color-text-primary: var(--text-primary);
   --color-text-secondary: var(--text-secondary);
   --color-text-muted: var(--text-muted);
+  /* Soft accent (pill highlights, active chips) */
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
 }
 
 @layer base {
   :root {
-    --bg: #F8FAFC;
-    --surface: #FFFFFF;
-    --card: #FFFFFF;
-    --border: #E2E8F0;
-    --text-primary: #0F172A;
-    --text-secondary: #475569;
-    --text-muted: #94A3B8;
+    --bg: #0a0c10;
+    --surface: #101319;
+    --card: #161a22;
+    --border: #232936;
+    --text-primary: #f1f5f9;
+    --text-secondary: #a3adc2;
+    --text-muted: #6b768c;
+    --accent: #3b82f6;
+    --accent-ink: #ffffff;
   }
 
   .dark {
-    --bg: #0A0A0B;
-    --surface: #0E0E11;
-    --card: #141417;
-    --border: #202024;
-    --text-primary: #E4E4E7;
-    --text-secondary: #A1A1AA;
-    --text-muted: #71717A;
+    --bg: #07090d;
+    --surface: #0d1016;
+    --card: #141821;
+    --border: #1e2431;
+    --text-primary: #f4f7fb;
+    --text-secondary: #a7b1c4;
+    --text-muted: #6b768c;
+    --accent: #3b82f6;
+    --accent-ink: #ffffff;
   }
 
   body {
-    @apply bg-background text-text-primary font-sans transition-colors duration-200;
+    @apply bg-background text-text-primary font-sans antialiased transition-colors duration-200;
+  }
+
+  /* Light mode fallback: soft blue-gray cards for users who switch to light */
+  :root:not(.dark) {
+    --bg: #eef2f8;
+    --surface: #e4eaf3;
+    --card: #ffffff;
+    --border: #d3dce9;
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+    --text-muted: #8694a9;
+    --accent: #2563eb;
+    --accent-ink: #ffffff;
   }
 }
 
+/* Soft rounded card used for panels, list rows and messages */
+.panel {
+  @apply bg-card border border-border rounded-3xl;
+}
+
+.soft-card {
+  @apply bg-card/80 border border-border/70 rounded-3xl;
+}
+
 .glass {
-  @apply bg-surface/60 backdrop-blur-2xl border border-border/50 shadow-sm;
+  @apply bg-card/70 backdrop-blur-2xl border border-border/60 rounded-3xl shadow-sm;
+}
+
+/* Pill chips like the round buttons in the reference */
+.icon-pill {
+  @apply w-10 h-10 rounded-full bg-card border border-border flex items-center justify-center text-text-secondary hover:text-text-primary hover:border-brand-500/50 transition-colors;
+}
+
+.rail-pill {
+  @apply w-12 h-12 rounded-full flex items-center justify-center text-xs font-bold transition-all select-none;
+}
+
+.chat-bubble-own {
+  @apply bg-brand-600 text-white rounded-2xl rounded-br-md;
+}
+
+.chat-bubble-other {
+  @apply bg-card border border-border text-text-primary rounded-2xl rounded-bl-md;
+}
+
+.chat-input {
+  @apply flex items-center gap-2 bg-card border border-border rounded-full px-3 py-1.5 focus-within:border-brand-500/60 transition-colors;
 }
 
 ::-webkit-scrollbar {
   width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--bg);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {

@@ -2,14 +2,16 @@ import React, { useState } from 'react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { NotificationProvider } from './contexts/NotificationContext';
+import { ToastProvider } from './contexts/ToastContext';
 import { Navbar } from './components/Navbar';
 import { Projects } from './components/Projects';
 import { SearchDevelopers } from './components/SearchDevelopers';
 import { Profile } from './components/Profile';
+import { DeveloperProfile } from './components/DeveloperProfile';
 import { Chat } from './components/Chat';
 import { ProjectWorkspace } from './components/ProjectWorkspace';
-import { Project } from './types';
-import { Loader2, Zap, ArrowLeft, ShieldAlert, ExternalLink, Code, LayoutDashboard, Rocket, Shield, Users, Mic } from 'lucide-react';
+import { Project, Profile as ProfileType } from './types';
+import { Loader2, ShieldAlert, ExternalLink, Code, LayoutDashboard, Rocket, Shield, Users, Mic } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { isSupabaseConfigured } from './lib/supabase';
 import { isCloudinaryConfigured } from './lib/cloudinary';
@@ -72,20 +74,16 @@ const ConfigGuard: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 };
 
 const MainApp: React.FC = () => {
-  const { user, loading, signIn } = useAuth();
-  const [activeTab, setActiveTab] = useState(() => {
-    return localStorage.getItem('devcollab_activeTab') || 'projects';
-  });
+  const { user, profile, loading, signIn } = useAuth();
+  // Always open Projects first after login. Do not restore the last tab.
+  const [activeTab, setActiveTab] = useState('projects');
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
-  
-  React.useEffect(() => {
-    localStorage.setItem('devcollab_activeTab', activeTab);
-  }, [activeTab]);
+  const [viewedProfile, setViewedProfile] = useState<ProfileType | null>(null);
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <Loader2 className="animate-spin text-blue-600" size={40} />
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <Loader2 className="animate-spin text-brand-500" size={40} />
       </div>
     );
   }
@@ -178,39 +176,54 @@ const MainApp: React.FC = () => {
     );
   }
 
+  // GitHub sync is mandatory for all users. The app opens after GitHub connects.
+  if (!profile) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <Loader2 className="animate-spin text-brand-500" size={40} />
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-background text-text-primary">
       <Navbar activeTab={activeTab} onTabChange={(tab) => {
         setActiveTab(tab);
+        setViewedProfile(null);
         if (tab !== 'projects') {
           setSelectedProject(null);
         }
       }} />
       
-      <main className="pt-16 h-screen flex flex-col">
-        <div className="flex-1 w-full overflow-hidden relative">
+      <main className="pt-16 md:pt-[60px] md:pl-[76px] pb-[76px] md:pb-0 h-screen flex flex-col">
+        <div className="flex-1 w-full overflow-hidden relative md:px-4 md:pb-4">
           <AnimatePresence mode="wait">
-            {activeTab === 'projects' && !selectedProject && (
-              <motion.div key="projects" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="h-full overflow-y-auto pb-10">
-                <Projects onProjectSelect={setSelectedProject} />
+            {viewedProfile && (
+              <motion.div key={`developer-${viewedProfile.id}`} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="h-full overflow-y-auto pb-10">
+                <DeveloperProfile profile={viewedProfile} onBack={() => setViewedProfile(null)} />
               </motion.div>
             )}
-            {activeTab === 'projects' && selectedProject && (
+            {!viewedProfile && activeTab === 'projects' && !selectedProject && (
+              <motion.div key="projects" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="h-full overflow-y-auto pb-10">
+                <Projects onProjectSelect={setSelectedProject} onViewProfile={setViewedProfile} />
+              </motion.div>
+            )}
+            {!viewedProfile && activeTab === 'projects' && selectedProject && (
               <motion.div key="project-workspace" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="h-full">
                 <ProjectWorkspace project={selectedProject} onBack={() => setSelectedProject(null)} />
               </motion.div>
             )}
-            {activeTab === 'world' && (
+            {!viewedProfile && activeTab === 'world' && (
               <motion.div key="world" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="h-full">
                 <Chat channelId={null} title="World Chat" />
               </motion.div>
             )}
-            {activeTab === 'search' && (
+            {!viewedProfile && activeTab === 'search' && (
               <motion.div key="search" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="h-full overflow-y-auto pb-10">
-                <SearchDevelopers />
+                <SearchDevelopers onViewProfile={setViewedProfile} />
               </motion.div>
             )}
-            {activeTab === 'profile' && (
+            {!viewedProfile && activeTab === 'profile' && (
               <motion.div key="profile" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="h-full overflow-y-auto pb-10">
                 <Profile />
               </motion.div>
@@ -227,9 +240,11 @@ const App: React.FC = () => {
     <ConfigGuard>
       <ThemeProvider>
         <AuthProvider>
-          <NotificationProvider>
-            <MainApp />
-          </NotificationProvider>
+          <ToastProvider>
+            <NotificationProvider>
+              <MainApp />
+            </NotificationProvider>
+          </ToastProvider>
         </AuthProvider>
       </ThemeProvider>
     </ConfigGuard>

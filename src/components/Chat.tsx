@@ -1,9 +1,10 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
+import { useToast } from '../contexts/ToastContext';
 import { useNotifications } from '../contexts/NotificationContext';
 import { Message, Profile } from '../types';
-import { Send, Image as ImageIcon, Mic, X, Play, Pause, Loader2, Volume2, Download, Square, Trash2, Users, Reply, ArrowUp, ArrowDown, MessageSquare, Plus, Shield } from 'lucide-react';
+import { Send, Image as ImageIcon, Mic, X, Play, Pause, Loader2, Volume2, Download, Square, Users, Reply, ArrowUp, ArrowDown, MessageSquare } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { uploadToCloudinary } from '../lib/cloudinary';
 import { format } from 'date-fns';
@@ -69,8 +70,9 @@ const VoiceMessage: React.FC<{ url: string; isOwn: boolean }> = ({ url, isOwn })
 
 export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, onUnreadChange }) => {
   const { profile } = useAuth();
+  const { toast } = useToast();
   const [messages, setMessages] = useState<Message[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [, setUnreadCount] = useState(0);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -88,6 +90,8 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const startingRecordingRef = useRef(false);
   const cancelRecordingRef = useRef(false);
 
   const [typingUsers, setTypingUsers] = useState<{ [key: string]: string }>({});
@@ -202,6 +206,11 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
       if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
       if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
+      if (mediaRecorder.current && mediaRecorder.current.state !== 'inactive') {
+        mediaRecorder.current.stop();
+      }
+      mediaStreamRef.current?.getTracks().forEach(t => t.stop());
+      mediaStreamRef.current = null;
       if (audioContextRef.current) audioContextRef.current.close();
     };
   }, [channelId, profile?.id]);
@@ -228,15 +237,26 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
 
   const { targetMessageId, setTargetMessageId } = useNotifications();
 
-  const scrollToBottom = () => {
-    if (messagesContainerRef.current) {
-      messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
-    }
-  };
-
+  // Scroll to the newest messages when the chat opens, when a message arrives,
+  // and again when images finish loading because they change the height.
   useEffect(() => {
-    scrollToBottom();
-  }, [messages]);
+    if (loading || !isVisible) return;
+    const container = messagesContainerRef.current;
+    if (!container) return;
+    const jumpToBottom = () => {
+      container.scrollTop = container.scrollHeight;
+    };
+    jumpToBottom();
+    const frame = requestAnimationFrame(jumpToBottom);
+    const timer = window.setTimeout(jumpToBottom, 200);
+    const loadingImages = Array.from(container.querySelectorAll('img')).filter(img => !img.complete);
+    loadingImages.forEach(img => img.addEventListener('load', jumpToBottom));
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+      loadingImages.forEach(img => img.removeEventListener('load', jumpToBottom));
+    };
+  }, [messages, loading, channelId, isVisible]);
 
   useEffect(() => {
     if (targetMessageId && messages.length > 0) {
@@ -259,7 +279,8 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
     const { data, error } = await supabase
       .from('project_members')
       .select('*, profile:profiles(*)')
-      .eq('project_id', channelId);
+      .eq('project_id', channelId)
+      .eq('status', 'accepted');
 
     if (!error && data) {
       setProjectMembers(data.map((m: any) => m.profile).filter(Boolean));
@@ -348,12 +369,19 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
       }
     }
 
+    const previous = { upvoted_by: msg.upvoted_by, downvoted_by: msg.downvoted_by };
     setMessages(prev => prev.map(m => m.id === messageId ? { ...m, upvoted_by: upvotes, downvoted_by: downvotes } : m));
 
-    await supabase.from('messages').update({
+    const { error } = await supabase.from('messages').update({
       upvoted_by: upvotes,
       downvoted_by: downvotes
     }).eq('id', messageId);
+
+    if (error) {
+      console.error('Vote failed:', error);
+      setMessages(prev => prev.map(m => m.id === messageId ? { ...m, ...previous } : m));
+      toast.error('Your vote was not saved. Please try again.');
+    }
   };
 
   const handleSend = async (e?: React.FormEvent | KeyboardEvent) => {
@@ -378,7 +406,7 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
       setUploading(true);
       try {
         const url = await uploadToCloudinary(selectedImageFile);
-        await supabase.from('messages').insert([
+        const { error } = await supabase.from('messages').insert([
           { 
             channel_id: channelId, 
             sender_id: profile.id, 
@@ -388,11 +416,17 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
             parent_id: replyingTo ? replyingTo.id : null,
           }
         ]);
+        if (error) {
+          console.error('Error sending image:', error);
+          toast.error('Image was not sent. Please try again.');
+          return;
+        }
         cancelImagePreview();
         setInput('');
         setReplyingTo(null);
       } catch (err) {
         console.error('Upload failed:', err);
+        toast.error('Image upload failed. Please try again.');
       } finally {
         setUploading(false);
       }
@@ -430,7 +464,11 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
       }
     ]);
 
-    if (error) console.error('Error sending message:', error);
+    if (error) {
+      console.error('Error sending message:', error);
+      toast.error('Message was not sent. Please try again.');
+      setInput(input);
+    }
   };
 
   const toggleThread = (id: string) => {
@@ -467,10 +505,13 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
         parent_id: parentId
       }
     ]);
-    if (error) console.error('Error sending thread message:', error);
+    if (error) {
+      console.error('Error sending thread message:', error);
+      toast.error('Comment was not sent. Please try again.');
+    }
   };
 
-  const handleSubReplySend = async (commentId: string, helpRequestId: string) => {
+  const handleSubReplySend = async (commentId: string) => {
     const text = subReplyInputs[commentId];
     if (!profile || !text || !text.trim()) return;
 
@@ -487,7 +528,10 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
         parent_id: commentId
       }
     ]);
-    if (error) console.error('Error sending sub reply:', error);
+    if (error) {
+      console.error('Error sending sub reply:', error);
+      toast.error('Reply was not sent. Please try again.');
+    }
   };
 
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -503,47 +547,37 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
     setSelectedImagePreview(null);
   };
 
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !profile) return;
-
-    setUploading(true);
-    try {
-      const url = await uploadToCloudinary(file);
-      await supabase.from('messages').insert([
-        {
-          channel_id: channelId,
-          sender_id: profile.id,
-          type: 'image',
-          media_url: url,
-          parent_id: replyingTo ? replyingTo.id : null,
-        }
-      ]);
-      setReplyingTo(null);
-    } catch (err) {
-      console.error('Upload failed:', err);
-    } finally {
-      setUploading(false);
+  const stopAudioVisuals = () => {
+    if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
+    if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
+    if (audioContextRef.current) {
+      audioContextRef.current.close();
+      audioContextRef.current = null;
     }
+    analyserRef.current = null;
+    sourceRef.current = null;
+    setRecordingTime(0);
+    setAudioVolumes(Array(30).fill(0));
+  };
+
+  const releaseStream = () => {
+    mediaStreamRef.current?.getTracks().forEach(t => t.stop());
+    mediaStreamRef.current = null;
   };
 
   const toggleRecording = async () => {
+    if (startingRecordingRef.current) return;
     if (isRecording) {
-      // Stop and send
+      // Stop and send. The stream is released in onstop.
       mediaRecorder.current?.stop();
       setIsRecording(false);
-      if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
-      if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
-      if (audioContextRef.current) {
-        audioContextRef.current.close();
-        audioContextRef.current = null;
-      }
-      setRecordingTime(0);
-      setAudioVolumes(Array(30).fill(0));
+      stopAudioVisuals();
     } else {
       // Start recording
+      startingRecordingRef.current = true;
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mediaStreamRef.current = stream;
         mediaRecorder.current = new MediaRecorder(stream);
         audioChunks.current = [];
 
@@ -578,6 +612,8 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
         };
 
         mediaRecorder.current.onstop = async () => {
+          // Always release the microphone when recording ends
+          releaseStream();
           if (cancelRecordingRef.current) {
             cancelRecordingRef.current = false;
             return;
@@ -594,6 +630,10 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
         }, 1000);
       } catch (err) {
         console.error('Error accessing microphone:', err);
+        releaseStream();
+        toast.error('Could not access the microphone. Check your browser permission.');
+      } finally {
+        startingRecordingRef.current = false;
       }
     }
   };
@@ -609,7 +649,7 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
     setUploading(true);
     try {
       const url = await uploadToCloudinary(blob, 'video');
-      await supabase.from('messages').insert([
+      const { error } = await supabase.from('messages').insert([
         {
           channel_id: channelId,
           sender_id: profile.id,
@@ -619,10 +659,16 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
           parent_id: replyingTo ? replyingTo.id : null,
         }
       ]);
+      if (error) {
+        console.error('Error sending voice message:', error);
+        toast.error('Voice message was not sent. Please try again.');
+        return;
+      }
       setInput('');
       setReplyingTo(null);
     } catch (err) {
       console.error('Voice upload failed:', err);
+      toast.error('Voice message was not sent. Please try again.');
     } finally {
       setUploading(false);
     }
@@ -633,43 +679,43 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
       cancelRecordingRef.current = true;
       mediaRecorder.current?.stop();
       setIsRecording(false);
-      if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
-      if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
-      if (audioContextRef.current) {
-        audioContextRef.current.close();
-        audioContextRef.current = null;
-      }
-      setRecordingTime(0);
-      setAudioVolumes(Array(30).fill(0));
+      stopAudioVisuals();
+      releaseStream();
     }
   };
 
   return (
     <div className="flex h-full w-full bg-background overflow-hidden relative">
-      <div className="flex flex-col flex-1 h-full min-w-0 relative border-r border-border/50">
-        <div className="p-3 border-b border-border/50 bg-surface/80 backdrop-blur-2xl flex justify-between items-center shrink-0 z-10 shadow-sm relative gap-2">
-          <div className="flex items-center gap-2 flex-1 min-w-0">
-            <h2 className="font-bold text-base text-text-primary truncate" title={title}>{title}</h2>
-            <div className="shrink-0 px-2 py-0.5 bg-brand-500/10 text-brand-500 text-xs font-bold rounded-full border border-brand-500/20">
-              {activeUsers.length} Active
+      <div className="flex flex-col flex-1 h-full w-full min-w-0 relative md:bg-card/50 md:border md:border-border/60 md:rounded-3xl md:overflow-hidden">
+        <div className="px-4 py-3 md:px-5 md:py-4 flex justify-between items-center shrink-0 z-10 relative gap-2">
+          <div className="flex items-center gap-2.5 flex-1 min-w-0">
+            <div className="w-10 h-10 rounded-full bg-brand-600 text-white flex items-center justify-center font-bold text-sm shrink-0 shadow-lg shadow-brand-600/25">
+              {title.charAt(0).toUpperCase()}
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-bold text-base text-text-primary truncate leading-tight" title={title}>{title}</h2>
+              <div className="flex items-center gap-1.5 mt-0.5">
+                <div className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse shrink-0" />
+                <span className="text-[11px] text-text-muted font-medium truncate">
+                  {activeUsers.length} active now
+                </span>
+              </div>
             </div>
           </div>
-          <div className="flex items-center gap-3 shrink-0">
-            <div className="flex items-center gap-1.5">
-              <div className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse shrink-0" />
-              <span className="text-[10px] text-text-muted font-bold uppercase tracking-widest hidden min-[400px]:inline-block">Live Sync</span>
-            </div>
+          <div className="flex items-center gap-2 shrink-0">
             <button 
               onClick={() => setShowSidebar(!showSidebar)}
-              className={`p-1.5 rounded-full transition-all flex items-center justify-center gap-1.5 text-xs font-semibold border ${showSidebar ? 'bg-brand-500/10 text-brand-500 border-brand-500/20' : 'bg-surface hover:bg-surface/80 text-text-muted hover:text-text-primary border-border/50 shadow-sm'}`}
+              className={`w-10 h-10 rounded-full transition-all flex items-center justify-center gap-1 text-xs font-semibold ${showSidebar ? 'bg-brand-600 text-white shadow-lg shadow-brand-600/25' : 'bg-card border border-border text-text-secondary hover:text-text-primary hover:border-brand-500/40'}`}
+              title="Members"
+              aria-label="Members"
             >
-              <Users size={14} />
-              <span className="pr-0.5">{channelId ? projectMembers.length : activeUsers.length}</span>
+              <Users size={16} />
+              <span className="tabular-nums">{channelId ? projectMembers.length : activeUsers.length}</span>
             </button>
           </div>
         </div>
 
-      <div ref={messagesContainerRef} className="flex-1 overflow-y-auto p-4 space-y-6">
+      <div ref={messagesContainerRef} className="flex-1 overflow-y-auto overflow-x-hidden px-4 pb-4 space-y-5">
         {loading ? (
           <div className="flex justify-center py-10">
             <Loader2 className="animate-spin text-slate-300" />
@@ -697,10 +743,22 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
               }
             });
 
+            if (topMessages.length === 0) {
+              return (
+                <div className="flex flex-col items-center justify-center py-16 px-6 text-center">
+                  <div className="w-14 h-14 rounded-2xl bg-card border border-border flex items-center justify-center mb-4">
+                    <MessageSquare size={24} className="text-brand-500" />
+                  </div>
+                  <h3 className="text-sm font-bold text-text-primary mb-1">No messages yet</h3>
+                  <p className="text-xs text-text-secondary max-w-xs leading-relaxed">
+                    {channelId ? 'Start the project conversation. Post the first message below.' : 'Be the first to say hello in World Chat.'}
+                  </p>
+                </div>
+              );
+            }
+
             return topMessages.map((msg) => {
               const msgReplies = repliesMap.get(msg.id) || [];
-              const isOwn = msg.sender_id === profile?.id;
-              
               const MessageBubble = ({ message, isReply, quotedMessage, parentIsOwn, children }: { message: Message, isReply: boolean, quotedMessage?: Message, parentIsOwn?: boolean, children?: React.ReactNode }) => {
                 const bubbleIsOwn = message.sender_id === profile?.id;
                 const upvotes = message.upvoted_by || [];
@@ -710,12 +768,12 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
                   const alignRight = parentIsOwn !== undefined ? parentIsOwn : bubbleIsOwn;
                   return (
                     <div className={`flex flex-col w-full animate-in fade-in ${alignRight ? 'items-end slide-in-from-right-2' : 'items-start slide-in-from-left-2'}`}>
-                      <div className={`bg-card border border-border/50 rounded-2xl p-4 shadow-sm w-full sm:max-w-3xl ${bubbleIsOwn ? 'bg-brand-500/5' : ''}`}>
+                      <div className={`bg-card border border-border/60 rounded-3xl p-4 shadow-sm w-full sm:max-w-3xl ${bubbleIsOwn ? 'border-brand-500/25 ring-1 ring-brand-500/10' : ''}`}>
                         <div className={`flex items-center gap-2 mb-2 ${bubbleIsOwn ? 'flex-row-reverse' : ''}`}>
                           <img 
                             src={message.profile?.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${message.profile?.username}`} 
                             alt={message.profile?.username || 'User'} 
-                            className="w-6 h-6 rounded-full bg-surface border border-border/50 object-cover"
+                            className="w-7 h-7 rounded-full bg-surface border border-border/50 object-cover"
                           />
                           <span className="text-xs font-bold text-text-primary">
                             {message.profile?.full_name || message.profile?.username || 'Unknown'}
@@ -742,7 +800,7 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
                                   loading="lazy"
                                 />
                                 <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/img:opacity-100 flex items-center justify-center transition-opacity rounded-xl">
-                                  <span className="text-white text-xs font-bold bg-black/50 px-3 py-1.5 rounded-full backdrop-blur-sm">View Fullscreen</span>
+                                  <span className="text-white text-xs font-bold bg-black/50 px-3 py-1.5 rounded-full backdrop-blur-sm whitespace-nowrap">View Fullscreen</span>
                                 </div>
                               </div>
                               {message.content && (
@@ -786,23 +844,30 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
                 }
 
                 return (
-                  <div className={`flex flex-col ${bubbleIsOwn ? 'items-end' : 'items-start'} ${message.is_help_request ? 'w-full' : ''}`}>
-                    <div className={`flex items-center gap-2 mb-1 ${message.is_help_request ? (bubbleIsOwn ? 'pr-4 mr-2 sm:mr-6 flex-row-reverse' : 'pl-4 ml-2 sm:ml-6') : ''}`}>
-                      <span className="text-[10px] font-bold text-text-muted uppercase tracking-tight">
+                  <div className={`flex flex-col ${message.is_help_request ? 'w-full' : ''}`}>
+                    <div className={`flex items-center gap-2 mb-1.5 ${bubbleIsOwn && !message.is_help_request ? 'flex-row-reverse' : ''} ${message.is_help_request ? (bubbleIsOwn ? 'pr-4 mr-2 sm:mr-6 flex-row-reverse' : 'pl-4 ml-2 sm:ml-6') : ''}`}>
+                      {!message.is_help_request && (
+                        <img 
+                          src={message.profile?.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${message.profile?.username}`} 
+                          alt={message.profile?.username || 'User'} 
+                          className="w-7 h-7 rounded-full bg-surface border border-border/50 object-cover shrink-0"
+                        />
+                      )}
+                      <span className="text-xs font-bold text-text-primary">
                         {message.profile?.username || 'Unknown'}
                       </span>
-                      <span className="text-[10px] text-text-secondary">
+                      <span className="text-[10px] text-text-muted">
                         {format(new Date(message.created_at), 'HH:mm')}
                       </span>
                     </div>
                     
-                    <div className={`group relative flex flex-col ${message.is_help_request ? `w-full sm:max-w-3xl ${bubbleIsOwn ? 'pr-4 mr-2 sm:mr-6' : 'pl-4 ml-2 sm:ml-6'}` : 'max-w-[85%] sm:max-w-[70%]'}`}>
-                      <div className={`rounded-2xl p-3 shadow-sm ${
+                    <div className={`group relative flex flex-col ${message.is_help_request ? `w-full sm:max-w-3xl ${bubbleIsOwn ? 'pr-4 mr-2 sm:mr-6' : 'pl-4 ml-2 sm:ml-6'}` : `max-w-[85%] sm:max-w-[70%] ${bubbleIsOwn ? 'items-end self-end' : ''}`}`}>
+                      <div className={`p-3.5 shadow-sm ${
                         message.is_help_request 
-                          ? 'bg-gradient-to-r from-brand-600/20 to-purple-600/20 border border-brand-500/30 text-text-primary'
+                          ? 'bg-gradient-to-r from-brand-600/20 to-brand-500/10 border border-brand-500/30 text-text-primary rounded-3xl'
                           : bubbleIsOwn 
-                            ? 'bg-brand-600 text-white rounded-tr-none' 
-                            : 'bg-card border border-border text-text-primary rounded-tl-none'
+                            ? 'bg-brand-600 text-white rounded-2xl rounded-br-md shadow-lg shadow-brand-600/20' 
+                            : 'bg-card border border-border/70 text-text-primary rounded-2xl rounded-bl-md'
                       }`}>
                         {quotedMessage && !message.is_help_request && (
                           <div 
@@ -1002,14 +1067,14 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
                                           onKeyDown={(e) => {
                                             if (e.key === 'Enter') {
                                               e.preventDefault();
-                                              handleSubReplySend(reply.id, msg.id);
+                                              handleSubReplySend(reply.id);
                                             }
                                           }}
                                           placeholder={`Reply to ${reply.profile?.username}...`}
                                           className="flex-1 bg-transparent text-text-primary placeholder:text-text-muted px-3 text-sm focus:outline-none"
                                         />
                                         <button 
-                                          onClick={() => handleSubReplySend(reply.id, msg.id)}
+                                          onClick={() => handleSubReplySend(reply.id)}
                                           disabled={!subReplyInputs[reply.id]?.trim()}
                                           className="p-1.5 bg-brand-500 text-white rounded-full hover:bg-brand-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
                                         >
@@ -1071,7 +1136,7 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
         <div ref={messagesEndRef} />
       </div>
 
-      <div className="p-3 sm:p-4 bg-surface/80 backdrop-blur-2xl border-t border-border/50 shrink-0 flex flex-col gap-2 z-10 shadow-[0_-4px_20px_-10px_rgba(0,0,0,0.1)]">
+      <div className="px-4 pb-4 pt-2 shrink-0 flex flex-col gap-2 z-10">
         {selectedImagePreview && (
           <div className="relative w-24 h-24 sm:w-32 sm:h-32 rounded-xl overflow-hidden border-2 border-brand-500 shadow-lg animate-in fade-in slide-in-from-bottom-2">
             <img src={selectedImagePreview} alt="Preview" className="w-full h-full object-cover" />
@@ -1130,68 +1195,79 @@ export const Chat: React.FC<ChatProps> = ({ channelId, title, isVisible = true, 
           </div>
         )}
 
-        <form onSubmit={handleSend} className="flex items-center gap-2 relative">
+        <form onSubmit={handleSend} className="relative">
           <AnimatePresence>
             {input.startsWith('/') && !replyingTo && (
               <motion.div 
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 10 }}
-                className="absolute bottom-full mb-2 left-12 bg-gradient-to-r from-brand-600 to-purple-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg shadow-lg flex items-center gap-2 z-20 pointer-events-none"
+                className="absolute bottom-full mb-2 left-12 bg-brand-600 text-white text-xs font-bold px-3 py-1.5 rounded-full shadow-lg flex items-center gap-2 z-20 pointer-events-none"
               >
                 <MessageSquare size={14} /> Create a Help Request
-                <div className="absolute -bottom-1 left-4 w-2 h-2 bg-brand-600 transform rotate-45"></div>
               </motion.div>
             )}
           </AnimatePresence>
-          <div className="flex items-center">
-            <label className="p-2 text-text-muted hover:text-brand-500 cursor-pointer transition-colors shrink-0">
-              <ImageIcon size={20} />
+
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 shrink-0">
+              <label className="w-10 h-10 rounded-full bg-card border border-border flex items-center justify-center text-text-secondary hover:text-brand-500 hover:border-brand-500/40 cursor-pointer transition-colors shrink-0" title="Send image">
+                <ImageIcon size={18} />
+                <input 
+                  type="file" 
+                  accept="image/*" 
+                  className="hidden" 
+                  onChange={handleImageSelect}
+                  disabled={uploading || isRecording}
+                />
+              </label>
+              
+              <button 
+                type="button"
+                onClick={toggleRecording}
+                className={`w-10 h-10 rounded-full border flex items-center justify-center transition-colors shrink-0 ${
+                  isRecording 
+                    ? 'bg-red-500 border-red-500 text-white hover:bg-red-600' 
+                    : 'bg-card border-border text-text-secondary hover:text-brand-500 hover:border-brand-500/40'
+                }`}
+                disabled={uploading}
+                title={isRecording ? 'Stop recording' : 'Record voice message'}
+                aria-label={isRecording ? 'Stop recording' : 'Record voice message'}
+              >
+                {isRecording ? <Square size={16} fill="currentColor" /> : <Mic size={18} />}
+              </button>
+            </div>
+
+            <div className="chat-input flex-1 min-w-0">
               <input 
-                type="file" 
-                accept="image/*" 
-                className="hidden" 
-                onChange={handleImageSelect}
-                disabled={uploading || isRecording}
+                type="text" 
+                value={input}
+                onChange={(e) => handleTyping(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleSend();
+                  }
+                }}
+                placeholder={(selectedImagePreview || isRecording) ? "Add a caption..." : "Write a message..."}
+                className="flex-1 min-w-0 bg-transparent text-text-primary placeholder:text-text-muted px-2 py-1.5 text-sm focus:outline-none"
+                disabled={uploading}
               />
-            </label>
-            
-            <button 
-              type="button"
-              onClick={toggleRecording}
-              className={`p-2 transition-colors shrink-0 ${isRecording ? 'text-red-500 hover:text-red-600' : 'text-text-muted hover:text-brand-500'}`}
-              disabled={uploading}
-            >
-              {isRecording ? <Square size={20} fill="currentColor" /> : <Mic size={20} />}
-            </button>
+
+              <button 
+                type="submit"
+                className={`w-9 h-9 rounded-full transition-all active:scale-90 flex items-center justify-center shrink-0 ${
+                  isRecording 
+                    ? 'bg-brand-600 text-white hover:bg-brand-500 shadow-lg shadow-brand-500/25' 
+                    : 'bg-brand-600 text-white hover:bg-brand-500 disabled:opacity-40'
+                }`}
+                disabled={(!input.trim() && !isRecording && !selectedImageFile) || uploading}
+                aria-label="Send message"
+              >
+                {uploading ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} className={isRecording ? "ml-0.5" : ""} />}
+              </button>
+            </div>
           </div>
-
-          <input 
-            type="text" 
-            value={input}
-            onChange={(e) => handleTyping(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                handleSend();
-              }
-            }}
-            placeholder={(selectedImagePreview || isRecording) ? "Add a caption..." : "Type message..."}
-            className="flex-1 bg-card border border-border text-text-primary placeholder:text-text-muted rounded-full px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/20"
-            disabled={uploading}
-          />
-
-          <button 
-            type="submit"
-            className={`p-2.5 rounded-full transition-all active:scale-90 flex items-center justify-center ${
-              isRecording 
-                ? 'bg-brand-600 text-white hover:bg-brand-500 shadow-lg shadow-brand-500/20' 
-                : 'bg-brand-600 text-white hover:bg-brand-500 disabled:opacity-50'
-            }`}
-            disabled={(!input.trim() && !isRecording && !selectedImageFile) || uploading}
-          >
-            {uploading ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} className={isRecording ? "ml-0.5" : ""} />}
-          </button>
         </form>
       </div>
 
